@@ -11,7 +11,7 @@ import type { JsonValue } from "@elgato/utils";
 import { getBackend } from "../platform";
 import { toCloseConfig, type CloseSettings } from "../settings";
 import { wrapTitle } from "../titles";
-import { openPermissionSettings } from "./permissions";
+import { offerPermissionHelp, openPermissionSettings } from "./permissions";
 import { applyAutoTitle, sendInstalledApps, sendRunningApps, sendSteamGames } from "./pickers";
 
 const logger = streamDeck.logger.createScope("CloseApp");
@@ -87,6 +87,7 @@ export class CloseApp extends SingletonAction<CloseSettings> {
 				logger.error(`Close failed: ${result.error}`);
 				await ev.action.showAlert();
 				await this.setStatus(ev.action, `Close failed: ${result.error}`);
+				offerPermissionHelp(result.permission);
 			}
 		} catch (e) {
 			const message = e instanceof Error ? e.message : String(e);

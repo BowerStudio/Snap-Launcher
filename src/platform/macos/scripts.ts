@@ -127,7 +127,41 @@ function permissionMessage() {
  * windows are read, which is what isAccessRefused is for.
  */
 function assertTrusted() {
-    if (!$.AXIsProcessTrusted()) fail(permissionMessage());
+    if (!$.AXIsProcessTrusted()) failPermission(permissionMessage(), 'none', configuredAppName());
+}
+
+/**
+ * Fails the script for want of permission, carrying what the plugin needs to
+ * help: whether Stream Deck may control no apps at all ("none") or just not
+ * this one ("app"), the app's name, and which kind of permission this Mac
+ * uses. The top-level catch passes it on as the result's permission field.
+ */
+function failPermission(message, kind, appName) {
+    var e = new Error(message);
+    e.permission = { kind: kind, app: appName || '', perApp: perAppPermission() };
+    throw e;
+}
+
+/**
+ * The name of the app the key is for, for a permission failure raised before
+ * any of its windows were looked at. Best effort: an app that can't be found
+ * just goes unnamed.
+ */
+function configuredAppName() {
+    try {
+        if (!CFG || !CFG.appPath) return '';
+        var path = String(CFG.appPath);
+        var match = /^bundle:(.+)$/.exec(path);
+        if (match) {
+            var url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier(match[1]);
+            if (!url || url.isNil()) return '';
+            path = ObjC.unwrap(url.path);
+        }
+        if (!/\\.app\\/?$/i.test(path)) return '';
+        return ObjC.unwrap($.NSFileManager.defaultManager.displayNameAtPath(path)).replace(/\\.app$/i, '');
+    } catch (e) {
+        return '';
+    }
 }
 
 /**
@@ -202,7 +236,9 @@ ${helpers}
 ${body}
         })());
     } catch (e) {
-        return JSON.stringify({ ok: false, error: errorMessage(e) });
+        var failure = { ok: false, error: errorMessage(e) };
+        if (e && e.permission) failure.permission = e.permission;
+        return JSON.stringify(failure);
     }
 })();
 `;

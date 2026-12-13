@@ -31,6 +31,12 @@ to follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **A dialog that walks you through the macOS permission.** When a key fails because Stream Deck
+  isn't allowed to control the app, Snap Launcher shows the steps to fix it — naming the app, and
+  whether to add Stream Deck itself or just the app to its list — with an **Open Settings** button
+  that goes straight to the right page. It shows one at a time, stays out of the way while macOS
+  is asking about an app set to _Ask First_, and after **Not Now** stays quiet for ten minutes for
+  that app. macOS doesn't let an app add itself to the list, so this is as far as it can go.
 - **macOS permission section in the key settings**, with a button that opens the right Privacy &
   Security page.
 

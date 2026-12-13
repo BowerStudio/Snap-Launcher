@@ -12,7 +12,7 @@ import { getBackend, type AdminHelperStatus } from "../platform";
 import { toMonitorItems, type MonitorItem } from "../monitors";
 import { toConfig, type LaunchSettings } from "../settings";
 import { wrapTitle } from "../titles";
-import { openPermissionSettings } from "./permissions";
+import { offerPermissionHelp, openPermissionSettings } from "./permissions";
 import {
 	applyAutoIcon,
 	applyAutoTitle,
@@ -111,6 +111,7 @@ export class LaunchApp extends SingletonAction<LaunchSettings> {
 				logger.error(`Launch failed: ${result.error}`);
 				await ev.action.showAlert();
 				await this.setStatus(ev.action, `Launch failed: ${result.error}`);
+				offerPermissionHelp(result.permission);
 			}
 		} catch (e) {
 			const message = e instanceof Error ? e.message : String(e);
@@ -236,6 +237,7 @@ export class LaunchApp extends SingletonAction<LaunchSettings> {
 			} else {
 				await this.setStatus(ev.action, result.error);
 				await key?.showAlert();
+				offerPermissionHelp(result.permission);
 			}
 		} catch (e) {
 			const message = e instanceof Error ? e.message : String(e);

@@ -30,6 +30,7 @@ function unsupportedBackend(platform: string): PlatformBackend {
 		installAdminHelper: fail,
 		removeAdminHelper: fail,
 		openPermissionSettings: fail,
+		showPermissionHelp: fail,
 	};
 }
 

@@ -21,6 +21,7 @@ import type {
 	LaunchConfig,
 	LaunchResult,
 	MonitorEntry,
+	PermissionHelpOutcome,
 	RunningApp,
 	SteamTarget,
 } from "../types";
@@ -234,5 +235,10 @@ export const windowsBackend: PlatformBackend = {
 	async openPermissionSettings(): Promise<void> {
 		// Windows lets any process move other apps' windows; there is no
 		// permission to grant.
+	},
+
+	async showPermissionHelp(): Promise<PermissionHelpOutcome> {
+		// Nothing on Windows fails for want of this permission.
+		return "unsupported";
 	},
 };

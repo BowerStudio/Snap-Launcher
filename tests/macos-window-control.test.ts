@@ -357,6 +357,7 @@ function runPermissionScript(script: string, world: PermissionWorld): Record<str
 				},
 			},
 			NSThread: { sleepForTimeInterval: () => undefined },
+			NSFileManager: { defaultManager: { displayNameAtPath: () => nsString("TextEdit") } },
 			// One 1440 x 900 display with a 25-point menu bar.
 			NSScreen: {
 				screens: {
@@ -395,7 +396,11 @@ test("without the permission, macOS 27.3 and later are sent to System & App Prot
 		perApp: true,
 		windows: refusal,
 	});
-	assert.deepEqual(result, { ok: false, error: OVERRIDE_MESSAGE });
+	assert.deepEqual(result, {
+		ok: false,
+		error: OVERRIDE_MESSAGE,
+		permission: { kind: "none", app: "TextEdit", perApp: true },
+	});
 });
 
 test("without the permission, earlier macOS is still sent to Accessibility", () => {
@@ -404,7 +409,11 @@ test("without the permission, earlier macOS is still sent to Accessibility", () 
 		perApp: false,
 		windows: refusal,
 	});
-	assert.deepEqual(result, { ok: false, error: ACCESSIBILITY_MESSAGE });
+	assert.deepEqual(result, {
+		ok: false,
+		error: ACCESSIBILITY_MESSAGE,
+		permission: { kind: "none", app: "TextEdit", perApp: false },
+	});
 });
 
 test("an app left out of Stream Deck's list is named, not reported as having no window", () => {
@@ -417,6 +426,7 @@ test("an app left out of Stream Deck's list is named, not reported as having no 
 	});
 	assert.equal(result.ok, false);
 	assert.equal(result.error, APP_NOT_ALLOWED_MESSAGE.split("{app}").join("TextEdit"));
+	assert.deepEqual(result.permission, { kind: "app", app: "TextEdit", perApp: true });
 	assert.ok(!String(result.error).includes("{app}"), "every placeholder is filled in");
 });
 
@@ -441,6 +451,17 @@ test("closing a refused app reports the refusal rather than claiming there was n
 	assert.match(String(result.error), /isn't allowed to control TextEdit/);
 });
 
+test("before macOS 27.3 a refused app means Stream Deck has no permission at all", () => {
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: true,
+		perApp: false,
+		windows: refusal,
+	});
+	assert.equal(result.ok, false);
+	assert.equal(result.error, ACCESSIBILITY_MESSAGE);
+	assert.deepEqual(result.permission, { kind: "none", app: "TextEdit", perApp: false });
+});
+
 test("any other error reading windows still means the app has none", () => {
 	const result = runPermissionScript(buildCaptureScript(textEditKey), {
 		trusted: true,
@@ -453,6 +474,7 @@ test("any other error reading windows still means the app has none", () => {
 	});
 	assert.equal(result.ok, false);
 	assert.match(String(result.error), /does not appear to be running with a visible window/);
+	assert.equal(result.permission, undefined, "not a permission problem");
 });
 
 /**

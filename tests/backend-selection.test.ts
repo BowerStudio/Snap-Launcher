@@ -41,6 +41,7 @@ test("an unsupported platform yields a stub that names the platform", async () =
 		() => backend.installAdminHelper(),
 		() => backend.removeAdminHelper(),
 		() => backend.openPermissionSettings(),
+		() => backend.showPermissionHelp({ kind: "none", app: "", perApp: true }),
 	];
 
 	for (const run of operations) {
@@ -63,6 +64,7 @@ test("every backend exposes the whole operation set", () => {
 			"installAdminHelper",
 			"removeAdminHelper",
 			"openPermissionSettings",
+			"showPermissionHelp",
 		]) {
 			assert.equal(
 				typeof (backend as unknown as Record<string, unknown>)[op],
@@ -98,4 +100,8 @@ test("the macOS permission page is Privacy & Security's window-control pane", as
 
 test("Windows has no permission page to open, and says so by doing nothing", async () => {
 	await assert.doesNotReject(() => windowsBackend.openPermissionSettings());
+});
+
+test("Windows has no permission help to show", async () => {
+	assert.equal(await windowsBackend.showPermissionHelp({ kind: "none", app: "", perApp: false }), "unsupported");
 });
