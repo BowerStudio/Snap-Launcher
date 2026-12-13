@@ -29,6 +29,7 @@ function unsupportedBackend(platform: string): PlatformBackend {
 		adminHelperStatus: fail,
 		installAdminHelper: fail,
 		removeAdminHelper: fail,
+		openPermissionSettings: fail,
 	};
 }
 

@@ -10,7 +10,13 @@ import {
 	buildLaunchScript,
 } from "../src/platform/macos/windows.ts";
 import { parseLastJsonLine } from "../src/platform/macos/osascript.ts";
-import { ACCESSIBILITY_MESSAGE } from "../src/platform/macos/scripts.ts";
+import {
+	ACCESSIBILITY_MESSAGE,
+	APP_NOT_ALLOWED_MESSAGE,
+	OVERRIDE_MESSAGE,
+	PROLOG,
+	jsConfig,
+} from "../src/platform/macos/scripts.ts";
 import type {
 	CaptureResult,
 	CloseConfig,
@@ -235,6 +241,211 @@ test("every window-control script gates on Accessibility before touching System 
 	}
 });
 
+/* ------------------------- permission, run for real ------------------------ */
+
+/**
+ * Runs a capture or close script against a double of the JXA bridge and
+ * System Events: one running TextEdit, whose window list is whatever
+ * `windows` does. Enough of the bridge to follow the script from the
+ * permission gate through to reading the app's windows.
+ */
+type PermissionWorld = {
+	/** What AXIsProcessTrusted() answers. */
+	trusted: boolean;
+	/** Whether this is macOS 27.3 or later. */
+	perApp: boolean;
+	/** System Events' answer to proc.windows(). */
+	windows: () => unknown[];
+};
+
+function nsString(value: string): unknown {
+	return { isNil: () => false, __string: value };
+}
+
+function runPermissionScript(script: string, world: PermissionWorld): Record<string, unknown> {
+	const textEdit = {
+		bundleIdentifier: nsString("com.apple.TextEdit"),
+		bundleURL: { isNil: () => false, path: nsString("/System/Applications/TextEdit.app") },
+		localizedName: nsString("TextEdit"),
+		processIdentifier: 4242,
+	};
+	const proc = { name: () => "TextEdit", windows: world.windows };
+	const sandbox = {
+		ObjC: {
+			import: () => undefined,
+			unwrap: (v: unknown) =>
+				typeof v === "object" && v !== null && "__string" in v ? (v as { __string: string }).__string : v,
+		},
+		$: {
+			AXIsProcessTrusted: () => world.trusted,
+			NSProcessInfo: { processInfo: { isOperatingSystemAtLeastVersion: () => world.perApp } },
+			NSWorkspace: {
+				sharedWorkspace: {
+					URLForApplicationWithBundleIdentifier: () => ({
+						isNil: () => false,
+						path: nsString("/System/Applications/TextEdit.app"),
+					}),
+					runningApplications: { count: 1, objectAtIndex: () => textEdit },
+				},
+			},
+			NSThread: { sleepForTimeInterval: () => undefined },
+		},
+		Application: (name: string) => {
+			assert.equal(name, "System Events");
+			return { processes: { whose: () => () => [proc] } };
+		},
+	};
+	return JSON.parse(vm.runInNewContext(script, sandbox) as string) as Record<string, unknown>;
+}
+
+/** What System Events throws when macOS refuses window access. */
+function refusal(): never {
+	const e = new Error("osascript is not allowed assistive access.") as Error & { errorNumber: number };
+	e.errorNumber = -25211;
+	throw e;
+}
+
+const textEditKey = launch({ appPath: "bundle:com.apple.TextEdit", positionMode: "custom" });
+const textEditClose = close({ appPath: "bundle:com.apple.TextEdit" });
+
+test("without the permission, macOS 27.3 and later are sent to System & App Protection Override", () => {
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: false,
+		perApp: true,
+		windows: refusal,
+	});
+	assert.deepEqual(result, { ok: false, error: OVERRIDE_MESSAGE });
+});
+
+test("without the permission, earlier macOS is still sent to Accessibility", () => {
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: false,
+		perApp: false,
+		windows: refusal,
+	});
+	assert.deepEqual(result, { ok: false, error: ACCESSIBILITY_MESSAGE });
+});
+
+test("an app left out of Stream Deck's list is named, not reported as having no window", () => {
+	// macOS 27.3: AXIsProcessTrusted() is true once Stream Deck may control
+	// any app, and the app at hand refuses its windows instead.
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: true,
+		perApp: true,
+		windows: refusal,
+	});
+	assert.equal(result.ok, false);
+	assert.equal(result.error, APP_NOT_ALLOWED_MESSAGE.split("{app}").join("TextEdit"));
+	assert.ok(!String(result.error).includes("{app}"), "every placeholder is filled in");
+});
+
+test("a refused app fails a launch at once instead of waiting out a timeout", () => {
+	// The app is running, so the very first look at its windows is refused.
+	const result = runPermissionScript(buildLaunchScript(textEditKey), {
+		trusted: true,
+		perApp: true,
+		windows: refusal,
+	});
+	assert.equal(result.ok, false);
+	assert.match(String(result.error), /isn't allowed to control TextEdit/);
+});
+
+test("closing a refused app reports the refusal rather than claiming there was nothing to close", () => {
+	const result = runPermissionScript(buildCloseScript(textEditClose), {
+		trusted: true,
+		perApp: true,
+		windows: refusal,
+	});
+	assert.equal(result.ok, false);
+	assert.match(String(result.error), /isn't allowed to control TextEdit/);
+});
+
+test("any other error reading windows still means the app has none", () => {
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: true,
+		perApp: true,
+		windows: () => {
+			const e = new Error("Can't get object.") as Error & { errorNumber: number };
+			e.errorNumber = -1728;
+			throw e;
+		},
+	});
+	assert.equal(result.ok, false);
+	assert.match(String(result.error), /does not appear to be running with a visible window/);
+});
+
+/** A System Events window whose position and size can be read and set. */
+function movableWindow(title: string, frame: [number, number, number, number]) {
+	let position = [frame[0], frame[1]];
+	let size = [frame[2], frame[3]];
+	return {
+		name: () => title,
+		get position() {
+			return () => position;
+		},
+		set position(value: number[]) {
+			position = value;
+		},
+		get size() {
+			return () => size;
+		},
+		set size(value: number[]) {
+			size = value;
+		},
+		attributes: { byName: () => ({ value: false }) },
+		frame: () => [...position, ...size],
+	};
+}
+
+test("a launch that finds the app's window positions it and reports success", () => {
+	// The helpers that finish a press are top-level functions reading the
+	// key's config, so this fails if the config is only visible to the body.
+	const window = movableWindow("notes.txt", [100, 50, 400, 300]);
+	const key = launch({
+		appPath: "bundle:com.apple.TextEdit",
+		positionMode: "custom",
+		x: 10,
+		y: 20,
+		width: 800,
+		height: 600,
+	});
+	const result = runPermissionScript(buildLaunchScript(key), {
+		trusted: true,
+		perApp: true,
+		windows: () => [window],
+	});
+	assert.equal(result.error, undefined);
+	assert.equal(result.ok, true);
+	assert.equal(result.launched, false, "the running app's window was reused");
+	assert.equal(result.positioned, true);
+	assert.deepEqual(window.frame(), [10, 20, 800, 600]);
+});
+
+test("the key's config is visible to top-level helpers, not just the script body", () => {
+	const sandbox = { ObjC: { import: () => undefined }, result: null as unknown };
+	vm.runInNewContext(
+		`${PROLOG}
+function readConfig() { return CFG.appPath; }
+(function () {
+${jsConfig(launch({ appPath: "bundle:com.apple.Calculator" }))}
+    result = readConfig();
+})();`,
+		sandbox,
+	);
+	assert.equal(sandbox.result, "bundle:com.apple.Calculator");
+});
+
+test("an allowed app's window is read as before", () => {
+	const window = { name: () => "notes.txt", position: () => [100, 50], size: () => [800, 600] };
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: true,
+		perApp: true,
+		windows: () => [window],
+	});
+	assert.equal(result.ok, true);
+	assert.deepEqual([result.x, result.y, result.width, result.height], [100, 50, 800, 600]);
+});
+
 test("the target application is never scripted directly", () => {
 	for (const [name, script] of allScripts) {
 		// Application(...) is only ever System Events; anything else would raise
@@ -317,7 +528,8 @@ test("graceful close presses the window's own close button", () => {
 
 test("the config is embedded and reachable by the script", () => {
 	const script = buildLaunchScript(launch({ titleFilter: "Inbox", waitSeconds: 42 }));
-	assert.ok(script.includes("var CFG = {"), "the config is embedded as a literal");
+	assert.ok(script.includes("CFG = {"), "the config is embedded as a literal");
+	assert.ok(!script.includes("var CFG = {"), "the body assigns the global, not a local of its own");
 	assert.ok(script.includes('"titleFilter":"Inbox"'));
 	assert.ok(script.includes('"waitSeconds":42'));
 });

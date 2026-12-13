@@ -220,7 +220,8 @@ Both platforms follow the same shape: each key press runs **one** short-lived sc
 
 ```
 Snap-Launcher\
-├── dev.ps1                               the dev workflow wrapper (build, link, watch, pack)
+├── dev.ps1                               the dev workflow wrapper (build, link, watch, pack) — Windows
+├── dev.sh                                the same wrapper for macOS
 ├── src\                                  TypeScript plugin source
 │   ├── plugin.ts                         entry point, registers the actions
 │   ├── settings.ts                       key settings types + normalization/migration
@@ -245,9 +246,9 @@ Snap-Launcher\
 
 ## Development
 
-Prerequisites: Stream Deck software 7.1+ and Node.js 24+. (The Elgato CLI is also needed, but `dev.ps1` installs it for you when missing.)
+Prerequisites: Stream Deck software 7.1+ and Node.js 24+. (The Elgato CLI is also needed, but `dev.ps1` and `dev.sh` install it for you when missing.)
 
-**Development is Windows-based.** The plugin itself runs on both platforms, and `npm run build` works anywhere, but [`dev.ps1`](dev.ps1) is a PowerShell script and the test suite deliberately spawns real `powershell.exe` and asserts against the machine's actual monitors — so `npm test` passes only on Windows.
+Development works on Windows and macOS: [`dev.ps1`](dev.ps1) wraps the workflow on Windows and [`dev.sh`](dev.sh) does the same on a Mac. The test suite deliberately spawns real `powershell.exe` and asserts against the machine's actual monitors, so `npm test` passes in full only on Windows; on a Mac the macOS tests pass and the PowerShell ones fail.
 
 ### The easy way: dev.ps1
 
@@ -262,6 +263,25 @@ Prerequisites: Stream Deck software 7.1+ and Node.js 24+. (The Elgato CLI is als
 ```
 
 Add `-SkipInstall` to any task to skip the `npm install` step. If your machine blocks unsigned scripts, run it as `powershell -ExecutionPolicy Bypass -File .\dev.ps1 <task>`.
+
+### On a Mac: dev.sh
+
+[`dev.sh`](dev.sh) takes the same tasks:
+
+```bash
+./dev.sh            # install dependencies + build (the default)
+./dev.sh link       # first-time setup: build + link the plugin into Stream Deck
+./dev.sh watch      # dev loop: rebuild on save + restart the plugin (Ctrl+C to stop)
+./dev.sh pack       # build + create the .streamDeckPlugin installer
+./dev.sh restart    # just restart the plugin in Stream Deck
+```
+
+Add `--skip-install` to any task to skip the `npm install` step. Two things differ from Windows:
+
+- **Developer mode.** On macOS, Stream Deck ignores a plugin restart unless its developer mode is on, and the CLI reports success anyway. `link`, `watch` and `restart` turn it on with `streamdeck dev` (turn it off again with `streamdeck dev --disable`).
+- **An installed copy blocks the link.** If Snap Launcher is already installed from a `.streamDeckPlugin` file or the Marketplace, `link` stops and asks you to uninstall it first (Stream Deck → Preferences → Plugins, or `streamdeck unlink com.bowerstudio.snap-launcher --delete`). The script never deletes it for you.
+
+The plugin also needs macOS's permission to control other apps' windows: on macOS 27.3 and later, add Elgato Stream Deck under System Settings → Privacy & Security → System & App Protection Override and set each app it should arrange to **Always**. On earlier versions, turn Stream Deck on under Privacy & Security → Accessibility.
 
 ### The manual way
 
@@ -308,7 +328,7 @@ Logs live in `com.bowerstudio.snap-launcher.sdPlugin/logs/`.
 .\dev.ps1 pack
 ```
 
-(or manually: `npm run build` then `streamdeck pack com.bowerstudio.snap-launcher.sdPlugin`)
+(on a Mac, `./dev.sh pack`; or manually: `npm run build` then `streamdeck pack com.bowerstudio.snap-launcher.sdPlugin`)
 
 This produces `com.bowerstudio.snap-launcher.streamDeckPlugin` in the project root — that file is the installer to share; double-clicking it on another machine installs the plugin.
 

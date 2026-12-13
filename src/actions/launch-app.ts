@@ -12,6 +12,7 @@ import { getBackend, type AdminHelperStatus } from "../platform";
 import { toMonitorItems, type MonitorItem } from "../monitors";
 import { toConfig, type LaunchSettings } from "../settings";
 import { wrapTitle } from "../titles";
+import { openPermissionSettings } from "./permissions";
 import {
 	applyAutoIcon,
 	applyAutoTitle,
@@ -154,6 +155,8 @@ export class LaunchApp extends SingletonAction<LaunchSettings> {
 				() => getBackend().removeAdminHelper(),
 				"Waiting for you to approve the Windows permission prompt…",
 			);
+		} else if (event === "openPermissionSettings") {
+			await openPermissionSettings();
 		}
 	}
 

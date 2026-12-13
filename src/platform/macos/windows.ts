@@ -91,6 +91,16 @@ function windowKey(pid, win, index) {
     return pid + ':' + index + ':' + windowTitle(win);
 }
 
+/** The name an app goes by in System Settings, for messages that send the user there. */
+function appDisplayName(app, proc) {
+    var name = '';
+    try { name = toStr(app.localizedName); } catch (e) { name = ''; }
+    if (!name) {
+        try { name = String(proc.name() || ''); } catch (e) { name = ''; }
+    }
+    return name;
+}
+
 function processForPid(pid) {
     var se = systemEvents();
     var matches = se.processes.whose({ unixId: pid })();
@@ -117,7 +127,15 @@ function candidateWindows(identity, bundlePath, processNameOverride) {
         }
 
         var wins = [];
-        try { wins = proc.windows(); } catch (e) { wins = []; }
+        try {
+            wins = proc.windows();
+        } catch (e) {
+            // A refusal is not an app without windows: on macOS 27.3 and later
+            // an app left out of Stream Deck's list refuses every read, and
+            // treating that as "no windows" ends in a misleading timeout.
+            if (isAccessRefused(e)) fail(appNotAllowedMessage(appDisplayName(apps[a], proc)));
+            wins = [];
+        }
         for (var w = 0; w < wins.length; w++) {
             result.push({
                 pid: pid,

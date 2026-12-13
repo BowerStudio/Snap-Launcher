@@ -11,6 +11,7 @@ import type { JsonValue } from "@elgato/utils";
 import { getBackend } from "../platform";
 import { toCloseConfig, type CloseSettings } from "../settings";
 import { wrapTitle } from "../titles";
+import { openPermissionSettings } from "./permissions";
 import { applyAutoTitle, sendInstalledApps, sendRunningApps, sendSteamGames } from "./pickers";
 
 const logger = streamDeck.logger.createScope("CloseApp");
@@ -109,6 +110,8 @@ export class CloseApp extends SingletonAction<CloseSettings> {
 			await sendInstalledApps();
 		} else if (event === "getSteamGames") {
 			await sendSteamGames();
+		} else if (event === "openPermissionSettings") {
+			await openPermissionSettings();
 		}
 	}
 

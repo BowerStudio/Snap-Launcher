@@ -345,9 +345,33 @@
 			<sdpi-textfield setting="height" placeholder="e.g. 800"></sdpi-textfield>
 		</sdpi-item>
 
-		<sdpi-item label="Status" class="custom-only">
+		<!-- Shown in every positioning mode: a failed press writes its reason
+		     here, and hiding it would leave nothing but the key's alert. -->
+		<sdpi-item label="Status">
 			<sdpi-textfield setting="captureStatus" disabled></sdpi-textfield>
 		</sdpi-item>
+
+		<!-- ========================== macOS permission ========================== -->
+		<!-- Mac only: macOS keeps Stream Deck from touching other apps' windows
+		     until the user allows it, and from 27.3 on that is granted app by
+		     app in a list Stream Deck cannot add itself to. Revealed by
+		     platform.js. -->
+		<div class="mac-only" hidden>
+			<div class="heading">macOS permission</div>
+			<div class="hint">
+				macOS has to allow Stream Deck to control the apps it arranges. On macOS 27.3 and later, add Elgato
+				Stream Deck under Privacy &amp; Security → System &amp; App Protection Override, then add each app it
+				should arrange and set it to Always. On earlier versions, turn on Stream Deck under Privacy &amp;
+				Security → Accessibility.
+			</div>
+			<sdpi-item>
+				<sdpi-button
+					onclick="SDPIComponents.streamDeckClient.send('sendToPlugin', { event: 'openPermissionSettings' })"
+				>
+					Open Privacy &amp; Security settings
+				</sdpi-button>
+			</sdpi-item>
+		</div>
 
 		<!-- ==================== Apps running as administrator ==================== -->
 		<!-- Windows only: privilege isolation of windows has no macOS

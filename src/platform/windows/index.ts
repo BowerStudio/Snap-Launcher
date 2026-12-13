@@ -230,4 +230,9 @@ export const windowsBackend: PlatformBackend = {
 	removeAdminHelper(): Promise<AdminHelperStatus> {
 		return runElevated(buildUninstallerScript(), "Removal was cancelled.");
 	},
+
+	async openPermissionSettings(): Promise<void> {
+		// Windows lets any process move other apps' windows; there is no
+		// permission to grant.
+	},
 };

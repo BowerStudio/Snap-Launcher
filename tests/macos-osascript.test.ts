@@ -3,7 +3,15 @@ import { test } from "node:test";
 import vm from "node:vm";
 
 import { isTimeout, parseLastJsonLine, timeoutMessage } from "../src/platform/macos/osascript.ts";
-import { ACCESSIBILITY_MESSAGE, jsConfig, jsLiteral, PROLOG, wrapScript } from "../src/platform/macos/scripts.ts";
+import {
+	ACCESSIBILITY_MESSAGE,
+	APP_NOT_ALLOWED_MESSAGE,
+	jsConfig,
+	jsLiteral,
+	OVERRIDE_MESSAGE,
+	PROLOG,
+	wrapScript,
+} from "../src/platform/macos/scripts.ts";
 import type { LaunchConfig } from "../src/platform/types.ts";
 
 const launchConfig: LaunchConfig = {
@@ -147,6 +155,52 @@ test("the accessibility message names the permission and where to grant it", () 
 	assert.match(ACCESSIBILITY_MESSAGE, /Accessibility/);
 	assert.match(ACCESSIBILITY_MESSAGE, /System Settings/);
 	assert.match(ACCESSIBILITY_MESSAGE, /Privacy & Security/);
+});
+
+test("from macOS 27.3 the message names System & App Protection Override and says to add Stream Deck", () => {
+	// macOS 27 no longer lets an app ask to be added, so the user has to.
+	assert.match(OVERRIDE_MESSAGE, /System & App Protection Override/);
+	assert.match(OVERRIDE_MESSAGE, /Privacy & Security/);
+	assert.match(OVERRIDE_MESSAGE, /add Elgato Stream Deck/);
+	assert.match(APP_NOT_ALLOWED_MESSAGE, /System & App Protection Override/);
+	assert.match(APP_NOT_ALLOWED_MESSAGE, /Always/);
+	assert.ok(APP_NOT_ALLOWED_MESSAGE.includes("{app}"), "the app is named");
+});
+
+/** Runs a PROLOG function against a stubbed bridge. */
+function prolog(expression: string, perApp: boolean): unknown {
+	const sandbox = {
+		ObjC: { import: () => undefined },
+		$: { NSProcessInfo: { processInfo: { isOperatingSystemAtLeastVersion: () => perApp } } },
+		result: undefined as unknown,
+	};
+	vm.runInNewContext(`${PROLOG}\nresult = ${expression};`, sandbox);
+	return sandbox.result;
+}
+
+test("the permission message follows the macOS version", () => {
+	assert.equal(prolog("permissionMessage()", true), OVERRIDE_MESSAGE);
+	assert.equal(prolog("permissionMessage()", false), ACCESSIBILITY_MESSAGE);
+});
+
+test("a macOS that cannot say its version gets the long-standing message", () => {
+	const sandbox = { ObjC: { import: () => undefined }, $: {}, result: undefined as unknown };
+	vm.runInNewContext(`${PROLOG}\nresult = permissionMessage();`, sandbox);
+	assert.equal(sandbox.result, ACCESSIBILITY_MESSAGE);
+});
+
+test("only macOS refusing window access counts as a refusal", () => {
+	assert.equal(prolog("isAccessRefused({ errorNumber: -25211, message: 'x' })", true), true);
+	// The bridge can hand the number over as a string.
+	assert.equal(prolog("isAccessRefused({ errorNumber: '-25211' })", true), true);
+	assert.equal(prolog("isAccessRefused(new Error('osascript is not allowed assistive access.'))", true), true);
+	assert.equal(prolog('isAccessRefused({ errorNumber: -1728, message: "Can\'t get object." })', true), false);
+	assert.equal(prolog("isAccessRefused(null)", true), false);
+});
+
+test("a refused app is named on 27.3, and before it the remedy is Accessibility", () => {
+	assert.equal(prolog("appNotAllowedMessage('Slack')", true), APP_NOT_ALLOWED_MESSAGE.split("{app}").join("Slack"));
+	assert.equal(prolog("appNotAllowedMessage('Slack')", false), ACCESSIBILITY_MESSAGE);
 });
 
 test("the prolog never prompts for accessibility", () => {

@@ -40,6 +40,7 @@ test("an unsupported platform yields a stub that names the platform", async () =
 		() => backend.adminHelperStatus(),
 		() => backend.installAdminHelper(),
 		() => backend.removeAdminHelper(),
+		() => backend.openPermissionSettings(),
 	];
 
 	for (const run of operations) {
@@ -61,6 +62,7 @@ test("every backend exposes the whole operation set", () => {
 			"adminHelperStatus",
 			"installAdminHelper",
 			"removeAdminHelper",
+			"openPermissionSettings",
 		]) {
 			assert.equal(
 				typeof (backend as unknown as Record<string, unknown>)[op],
@@ -82,4 +84,18 @@ test("macOS needs no administrator helper, and says so without failing", async (
 		assert.equal(status.supported, false);
 		assert.equal(status.installed, false);
 	}
+});
+
+test("the macOS permission page is Privacy & Security's window-control pane", async () => {
+	const { PERMISSION_SETTINGS_URL } = await import("../src/platform/macos/index.ts");
+	// The Accessibility anchor is the one link that lands on the right pane on
+	// every version: macOS 27.3 redirects it to System & App Protection Override.
+	assert.equal(
+		PERMISSION_SETTINGS_URL,
+		"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+	);
+});
+
+test("Windows has no permission page to open, and says so by doing nothing", async () => {
+	await assert.doesNotReject(() => windowsBackend.openPermissionSettings());
 });

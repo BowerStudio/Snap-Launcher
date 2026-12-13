@@ -113,6 +113,26 @@
 			<sdpi-textfield setting="captureStatus" disabled></sdpi-textfield>
 		</sdpi-item>
 
+		<!-- ========================== macOS permission ========================== -->
+		<!-- Mac only, as on the launch key: closing windows needs the same
+		     permission. Revealed by platform.js. -->
+		<div class="mac-only" hidden>
+			<div class="heading">macOS permission</div>
+			<div class="hint">
+				macOS has to allow Stream Deck to control the apps it closes. On macOS 27.3 and later, add Elgato Stream
+				Deck under Privacy &amp; Security → System &amp; App Protection Override, then add each app it should
+				close and set it to Always. On earlier versions, turn on Stream Deck under Privacy &amp; Security →
+				Accessibility.
+			</div>
+			<sdpi-item>
+				<sdpi-button
+					onclick="SDPIComponents.streamDeckClient.send('sendToPlugin', { event: 'openPermissionSettings' })"
+				>
+					Open Privacy &amp; Security settings
+				</sdpi-button>
+			</sdpi-item>
+		</div>
+
 		<!-- ============================= Advanced ============================== -->
 		<div class="heading">Advanced — window matching</div>
 		<div class="hint">
