@@ -16,6 +16,8 @@ import type {
 	LaunchConfig,
 	LaunchResult,
 	MonitorEntry,
+	PermissionHelpOutcome,
+	PermissionProblem,
 	RunningApp,
 	SteamTarget,
 } from "../types";
@@ -23,6 +25,7 @@ import { buildInstalledListScript, buildRunningListScript } from "./apps";
 import { buildDisplayListScript, toMonitorEntries, type RawScreen } from "./displays";
 import { buildAppIconScript } from "./icons";
 import { runOsascript } from "./osascript";
+import { buildPermissionHelpScript, PERMISSION_HELP_TIMEOUT_SECONDS } from "./permission-help";
 import { buildCaptureScript, buildCloseScript, buildLaunchScript } from "./windows";
 
 /**
@@ -145,5 +148,19 @@ export const macosBackend: PlatformBackend = {
 				error ? reject(new Error(`Could not open System Settings: ${error.message}`)) : resolve(),
 			);
 		});
+	},
+
+	async showPermissionHelp(problem: PermissionProblem): Promise<PermissionHelpOutcome> {
+		const reply = await runOsascript<{ outcome?: string; error?: string }>(
+			buildPermissionHelpScript(problem),
+			PERMISSION_HELP_TIMEOUT_SECONDS * 1000 + OVERHEAD_MS,
+		);
+		if (reply.outcome === "systemAsking") return "systemAsking";
+		if (reply.outcome !== "open") {
+			if (reply.error) throw new Error(reply.error);
+			return "dismissed";
+		}
+		await macosBackend.openPermissionSettings();
+		return "opened";
 	},
 };

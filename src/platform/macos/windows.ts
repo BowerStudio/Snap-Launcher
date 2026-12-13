@@ -162,7 +162,12 @@ function candidateWindows(identity, bundlePath, processNameOverride) {
             // A refusal is not an app without windows: on macOS 27.3 and later
             // an app left out of Stream Deck's list refuses every read, and
             // treating that as "no windows" ends in a misleading timeout.
-            if (isAccessRefused(e)) fail(appNotAllowedMessage(appDisplayName(apps[a], proc)));
+            if (isAccessRefused(e)) {
+                var appName = appDisplayName(apps[a], proc);
+                // Before macOS 27.3 the permission is all or nothing, so a
+                // refusal here means Stream Deck has none.
+                failPermission(appNotAllowedMessage(appName), perAppPermission() ? 'app' : 'none', appName);
+            }
             wins = [];
         }
         for (var w = 0; w < wins.length; w++) {

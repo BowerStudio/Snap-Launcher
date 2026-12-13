@@ -10,10 +10,10 @@ Runs on **Windows 10+ and macOS 13+**.
 
 Two platform differences worth knowing up front:
 
-|                           | Windows   | macOS                                 |
-| ------------------------- | --------- | ------------------------------------- |
-| Extra permission needed   | none      | **Accessibility** (one-time)          |
-| Virtual desktops / Spaces | supported | not supported — the section is hidden |
+|                           | Windows   | macOS                                                                          |
+| ------------------------- | --------- | ------------------------------------------------------------------------------ |
+| Extra permission needed   | none      | **Accessibility**, or on 27.3+ **System & App Protection Override** (one-time) |
+| Virtual desktops / Spaces | supported | not supported — the section is hidden                                          |
 
 Two actions:
 
@@ -22,17 +22,28 @@ Two actions:
 
 ## macOS setup
 
-Moving another application's windows is a privileged operation on macOS, so **Stream Deck must be trusted for Accessibility** before Snap Launcher can position, capture, or close anything:
+Moving another application's windows is a privileged operation on macOS, so Stream Deck needs permission before Snap Launcher can position, capture, or close anything. macOS doesn't let an app grant this to itself, so it is added by hand once. When a key needs it, Snap Launcher shows a dialog with the steps and an **Open Settings** button that goes straight to the right page.
+
+**macOS 27.3 and later** — the permission is **System & App Protection Override**, granted app by app:
+
+1. Open **System Settings → Privacy & Security → System & App Protection Override**.
+2. Click **+** and choose **Elgato Stream Deck** from Applications.
+3. When asked, click **Choose Apps**, add each app your keys arrange, and set each to **Always**. (With _Ask First_, the first press fails while macOS asks; the next works.)
+4. Press the key again. No restart is needed.
+
+To add an app later, click **ⓘ** next to Elgato Stream Deck, then **+**. Choosing **Override System Protections** instead of _Choose Apps_ lets Stream Deck control every app with no list to keep, but it gives that power to every Stream Deck plugin.
+
+**Earlier macOS** — the permission is **Accessibility**:
 
 1. Open **System Settings → Privacy & Security → Accessibility**.
-2. Enable **Stream Deck** in the list. (If it isn't listed, press a Snap Launcher key once — the plugin will tell you what's missing — then add Stream Deck with the **+** button.)
+2. Enable **Stream Deck** in the list. (If it isn't listed, add it with the **+** button.)
 3. Press the key again. No restart is needed.
 
-Until that's granted, keys show an error naming the permission and where to grant it. Browsing for apps and listing monitors keep working without it — only window control is blocked.
+Until that's granted, keys show an error naming what's missing, and the dialog offers to open the settings (after **Not Now** it stays quiet for ten minutes for that app). Browsing for apps and listing monitors keep working without it — only window control is blocked.
 
 Two notes on how the macOS side behaves:
 
-- **You are never asked to approve individual apps.** Snap Launcher launches apps with `open` and drives their windows through System Events, so macOS asks once for Accessibility rather than "Stream Deck wants to control Slack" for every app you put on a key.
+- **No per-app Automation prompts.** Snap Launcher launches apps with `open` and drives their windows through System Events, so there is no "Stream Deck wants to control Slack" Automation prompt for every app you put on a key. (On macOS 27.3 and later, System & App Protection Override is itself granted app by app; see above.)
 - **Spaces (virtual desktops) are not supported.** macOS has no public API to enumerate, create, name, or move another app's windows between Spaces, so the **Virtual desktop** section is hidden on macOS. A key configured with one on Windows still works on a Mac — the setting is kept and ignored.
 
 ## Quick start
@@ -358,6 +369,7 @@ Before publishing:
 
 ### macOS
 
+- **"Stream Deck needs permission to control other apps"** or **"Stream Deck isn't allowed to control …"** (macOS 27.3 and later): click **Open Settings** in the dialog the key shows, or follow [macOS setup](#macos-setup). The first means Stream Deck isn't under System & App Protection Override at all; the second means it is, but the app isn't in its list.
 - **"Stream Deck needs Accessibility access"**: enable **Stream Deck** under System Settings → Privacy & Security → Accessibility, then press the key again — no restart needed. See [macOS setup](#macos-setup). Note the permission belongs to the Stream Deck application, not to Snap Launcher, so it survives plugin updates but is lost if you reinstall Stream Deck itself.
 - **No Virtual desktop section**: expected. macOS Spaces have no public API for the things this feature needs, so it's Windows-only.
 - **App can't be found after moving it**: keys remember apps by bundle identifier, so this should be rare — if it happens, re-pick the app in the key settings.

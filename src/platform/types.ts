@@ -62,9 +62,44 @@ export type LaunchConfig = {
 	virtualDesktop: string;
 };
 
+/**
+ * Why an operation failed for want of permission to control other apps.
+ * macOS only: Windows has no such permission.
+ */
+export type PermissionProblem = {
+	/**
+	 * "none": Stream Deck may control no apps at all. "app": it may control
+	 * others, but not this one (macOS 27.3 and later grant it app by app).
+	 */
+	kind: "none" | "app";
+	/** The app the key is for, or "" when it couldn't be named. */
+	app: string;
+	/**
+	 * Whether this Mac grants the permission app by app, under System & App
+	 * Protection Override (macOS 27.3 and later), rather than once under
+	 * Accessibility.
+	 */
+	perApp: boolean;
+};
+
+/** A failed operation; permission is set when that was the reason. */
+export type Failure = { ok: false; error: string; permission?: PermissionProblem };
+
+/** What came of offering help with a permission problem. */
+export type PermissionHelpOutcome =
+	/** The user chose to open the settings page, and it was opened. */
+	| "opened"
+	/** The user dismissed it, or it timed out. */
+	| "dismissed"
+	/** macOS was already asking about the app itself, so nothing was shown. */
+	| "systemAsking"
+	/** Help was shown recently or is showing now, so it wasn't shown again. */
+	| "suppressed"
+	/** This platform has nothing to offer. */
+	| "unsupported";
+
 export type LaunchResult =
-	| { ok: true; launched: boolean; positioned: boolean; movedDesktop: boolean; pid: number; title: string }
-	| { ok: false; error: string };
+	{ ok: true; launched: boolean; positioned: boolean; movedDesktop: boolean; pid: number; title: string } | Failure;
 
 /**
  * State of the administrator helper: the one-time, consented setup that lets
@@ -95,11 +130,10 @@ export type CloseConfig = {
 	waitSeconds: number;
 };
 
-export type CloseResult = { ok: true; found: number; closed: number; killed: number } | { ok: false; error: string };
+export type CloseResult = { ok: true; found: number; closed: number; killed: number } | Failure;
 
 export type CaptureResult =
-	| { ok: true; x: number; y: number; width: number; height: number; title: string; maximized: boolean }
-	| { ok: false; error: string };
+	{ ok: true; x: number; y: number; width: number; height: number; title: string; maximized: boolean } | Failure;
 
 export type RunningApp = { name: string; title: string; path: string | null; display?: string };
 

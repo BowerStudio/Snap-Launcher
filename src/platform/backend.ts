@@ -9,6 +9,8 @@ import type {
 	LaunchConfig,
 	LaunchResult,
 	MonitorEntry,
+	PermissionHelpOutcome,
+	PermissionProblem,
 	RunningApp,
 } from "./types";
 
@@ -90,4 +92,12 @@ export type PlatformBackend = {
 	 * there it does nothing.
 	 */
 	openPermissionSettings(): Promise<void>;
+
+	/**
+	 * Explains a permission problem in a dialog of the OS's own, with a button
+	 * that opens the settings page where it is fixed, and opens it if asked.
+	 * Resolves once the dialog is answered or times out. Never "suppressed":
+	 * deciding when not to show it is the caller's business.
+	 */
+	showPermissionHelp(problem: PermissionProblem): Promise<PermissionHelpOutcome>;
 };
