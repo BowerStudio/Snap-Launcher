@@ -83,4 +83,11 @@ export type PlatformBackend = {
 
 	/** Removes the administrator helper. Shows the OS consent prompt too. */
 	removeAdminHelper(): Promise<AdminHelperStatus>;
+
+	/**
+	 * Opens the OS settings page where Stream Deck is given permission to
+	 * control other apps' windows. Windows asks for no such permission, so
+	 * there it does nothing.
+	 */
+	openPermissionSettings(): Promise<void>;
 };

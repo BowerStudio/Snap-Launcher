@@ -10,7 +10,13 @@ import {
 	buildLaunchScript,
 } from "../src/platform/macos/windows.ts";
 import { parseLastJsonLine } from "../src/platform/macos/osascript.ts";
-import { ACCESSIBILITY_MESSAGE } from "../src/platform/macos/scripts.ts";
+import {
+	ACCESSIBILITY_MESSAGE,
+	APP_NOT_ALLOWED_MESSAGE,
+	OVERRIDE_MESSAGE,
+	PROLOG,
+	jsConfig,
+} from "../src/platform/macos/scripts.ts";
 import type {
 	CaptureResult,
 	CloseConfig,
@@ -136,6 +142,74 @@ for (const c of centreCases) {
 	});
 }
 
+/* ------------------------- windows that keep their size -------------------- */
+
+/** A 1440 x 875 work area below a 25-point menu bar, as on a MacBook. */
+const workArea = { left: 0, top: 25, width: 1440, height: 875 };
+
+/** Where a width x height window that refused the zone's size ends up. */
+function jxaAnchored(zone: string, width: number, height: number): [number, number] {
+	const sandbox = { Math, result: null as unknown };
+	const { left, top, width: w, height: h } = workArea;
+	vm.runInNewContext(
+		`${ZONE_HELPERS}
+var zone = zoneRect(${left}, ${top}, ${w}, ${h}, ${JSON.stringify(zone)});
+result = anchorInZone(zone, ${left}, ${top}, ${w}, ${h}, ${width}, ${height});`,
+		sandbox,
+	);
+	const r = sandbox.result as ZoneRect;
+	return [r.x, r.y];
+}
+
+// Calculator's fixed size.
+const calc: [number, number] = [230, 410];
+
+test("a fixed-size window snapped to a corner sits in that corner", () => {
+	assert.deepEqual(jxaAnchored("topLeft", ...calc), [0, 25]);
+	assert.deepEqual(jxaAnchored("topRight", ...calc), [1440 - 230, 25], "flush with the right edge");
+	assert.deepEqual(jxaAnchored("bottomLeft", ...calc), [0, 900 - 410], "flush with the bottom edge");
+	assert.deepEqual(jxaAnchored("bottomRight", ...calc), [1440 - 230, 900 - 410]);
+});
+
+test("a fixed-size window is centred along a half's full length", () => {
+	const midY = 25 + Math.floor((875 - 410) / 2);
+	assert.deepEqual(jxaAnchored("left", ...calc), [0, midY]);
+	assert.deepEqual(jxaAnchored("right", ...calc), [1440 - 230, midY]);
+	const midX = Math.floor((1440 - 230) / 2);
+	assert.deepEqual(jxaAnchored("top", ...calc), [midX, 25]);
+	assert.deepEqual(jxaAnchored("bottom", ...calc), [midX, 900 - 410]);
+});
+
+test("a fixed-size window snapped to full screen is centred", () => {
+	assert.deepEqual(jxaAnchored("full", ...calc), [Math.floor((1440 - 230) / 2), 25 + Math.floor((875 - 410) / 2)]);
+});
+
+test("a window too big for its zone still keeps to the zone's edge and stays on screen", () => {
+	// Wider than half the screen: it reaches in from the right edge instead
+	// of hanging off it.
+	assert.deepEqual(jxaAnchored("topRight", 900, 400), [1440 - 900, 25]);
+	// Bigger than the whole work area: pinned top-left, title bar reachable.
+	assert.deepEqual(jxaAnchored("bottomRight", 2000, 1200), [0, 25]);
+});
+
+test("a window that takes the zone's size lands exactly on the zone", () => {
+	for (const zone of ["left", "right", "top", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight", "full"]) {
+		const sandbox = { Math, result: null as unknown, expected: null as unknown };
+		vm.runInNewContext(
+			`${ZONE_HELPERS}
+var z = zoneRect(0, 25, 1440, 875, ${JSON.stringify(zone)});
+expected = z;
+result = anchorInZone(z, 0, 25, 1440, 875, z.width, z.height);`,
+			sandbox,
+		);
+		assert.deepEqual(
+			JSON.parse(JSON.stringify(sandbox.result)),
+			JSON.parse(JSON.stringify(sandbox.expected)),
+			zone,
+		);
+	}
+});
+
 test("a centred custom key centres on its display's work area instead of using x/y", () => {
 	const script = buildLaunchScript(
 		launch({ positionMode: "custom", centreOnDisplay: true, monitorId: "724043442", width: 1000, height: 700 }),
@@ -235,6 +309,251 @@ test("every window-control script gates on Accessibility before touching System 
 	}
 });
 
+/* ------------------------- permission, run for real ------------------------ */
+
+/**
+ * Runs a capture or close script against a double of the JXA bridge and
+ * System Events: one running TextEdit, whose window list is whatever
+ * `windows` does. Enough of the bridge to follow the script from the
+ * permission gate through to reading the app's windows.
+ */
+type PermissionWorld = {
+	/** What AXIsProcessTrusted() answers. */
+	trusted: boolean;
+	/** Whether this is macOS 27.3 or later. */
+	perApp: boolean;
+	/** System Events' answer to proc.windows(). */
+	windows: () => unknown[];
+};
+
+function nsString(value: string): unknown {
+	return { isNil: () => false, __string: value };
+}
+
+function runPermissionScript(script: string, world: PermissionWorld): Record<string, unknown> {
+	const textEdit = {
+		bundleIdentifier: nsString("com.apple.TextEdit"),
+		bundleURL: { isNil: () => false, path: nsString("/System/Applications/TextEdit.app") },
+		localizedName: nsString("TextEdit"),
+		processIdentifier: 4242,
+	};
+	const proc = { name: () => "TextEdit", windows: world.windows };
+	const sandbox = {
+		ObjC: {
+			import: () => undefined,
+			unwrap: (v: unknown) =>
+				typeof v === "object" && v !== null && "__string" in v ? (v as { __string: string }).__string : v,
+		},
+		$: {
+			AXIsProcessTrusted: () => world.trusted,
+			NSProcessInfo: { processInfo: { isOperatingSystemAtLeastVersion: () => world.perApp } },
+			NSWorkspace: {
+				sharedWorkspace: {
+					URLForApplicationWithBundleIdentifier: () => ({
+						isNil: () => false,
+						path: nsString("/System/Applications/TextEdit.app"),
+					}),
+					runningApplications: { count: 1, objectAtIndex: () => textEdit },
+				},
+			},
+			NSThread: { sleepForTimeInterval: () => undefined },
+			// One 1440 x 900 display with a 25-point menu bar.
+			NSScreen: {
+				screens: {
+					count: 1,
+					objectAtIndex: () => ({
+						frame: { origin: { x: 0, y: 0 }, size: { width: 1440, height: 900 } },
+						visibleFrame: { origin: { x: 0, y: 0 }, size: { width: 1440, height: 875 } },
+						deviceDescription: {
+							objectForKey: () => ({ isNil: () => false, stringValue: nsString("1") }),
+						},
+					}),
+				},
+			},
+		},
+		Application: (name: string) => {
+			assert.equal(name, "System Events");
+			return { processes: { whose: () => () => [proc] } };
+		},
+	};
+	return JSON.parse(vm.runInNewContext(script, sandbox) as string) as Record<string, unknown>;
+}
+
+/** What System Events throws when macOS refuses window access. */
+function refusal(): never {
+	const e = new Error("osascript is not allowed assistive access.") as Error & { errorNumber: number };
+	e.errorNumber = -25211;
+	throw e;
+}
+
+const textEditKey = launch({ appPath: "bundle:com.apple.TextEdit", positionMode: "custom" });
+const textEditClose = close({ appPath: "bundle:com.apple.TextEdit" });
+
+test("without the permission, macOS 27.3 and later are sent to System & App Protection Override", () => {
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: false,
+		perApp: true,
+		windows: refusal,
+	});
+	assert.deepEqual(result, { ok: false, error: OVERRIDE_MESSAGE });
+});
+
+test("without the permission, earlier macOS is still sent to Accessibility", () => {
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: false,
+		perApp: false,
+		windows: refusal,
+	});
+	assert.deepEqual(result, { ok: false, error: ACCESSIBILITY_MESSAGE });
+});
+
+test("an app left out of Stream Deck's list is named, not reported as having no window", () => {
+	// macOS 27.3: AXIsProcessTrusted() is true once Stream Deck may control
+	// any app, and the app at hand refuses its windows instead.
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: true,
+		perApp: true,
+		windows: refusal,
+	});
+	assert.equal(result.ok, false);
+	assert.equal(result.error, APP_NOT_ALLOWED_MESSAGE.split("{app}").join("TextEdit"));
+	assert.ok(!String(result.error).includes("{app}"), "every placeholder is filled in");
+});
+
+test("a refused app fails a launch at once instead of waiting out a timeout", () => {
+	// The app is running, so the very first look at its windows is refused.
+	const result = runPermissionScript(buildLaunchScript(textEditKey), {
+		trusted: true,
+		perApp: true,
+		windows: refusal,
+	});
+	assert.equal(result.ok, false);
+	assert.match(String(result.error), /isn't allowed to control TextEdit/);
+});
+
+test("closing a refused app reports the refusal rather than claiming there was nothing to close", () => {
+	const result = runPermissionScript(buildCloseScript(textEditClose), {
+		trusted: true,
+		perApp: true,
+		windows: refusal,
+	});
+	assert.equal(result.ok, false);
+	assert.match(String(result.error), /isn't allowed to control TextEdit/);
+});
+
+test("any other error reading windows still means the app has none", () => {
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: true,
+		perApp: true,
+		windows: () => {
+			const e = new Error("Can't get object.") as Error & { errorNumber: number };
+			e.errorNumber = -1728;
+			throw e;
+		},
+	});
+	assert.equal(result.ok, false);
+	assert.match(String(result.error), /does not appear to be running with a visible window/);
+});
+
+/**
+ * A System Events window whose position and size can be read and set, or, for
+ * an app like Calculator, whose size can't be changed at all.
+ */
+function movableWindow(title: string, frame: [number, number, number, number], fixedSize = false) {
+	let position = [frame[0], frame[1]];
+	let size = [frame[2], frame[3]];
+	return {
+		name: () => title,
+		get position() {
+			return () => position;
+		},
+		set position(value: number[]) {
+			position = value;
+		},
+		get size() {
+			return () => size;
+		},
+		set size(value: number[]) {
+			if (!fixedSize) size = value;
+		},
+		attributes: { byName: () => ({ value: false }) },
+		frame: () => [...position, ...size],
+	};
+}
+
+test("a launch that finds the app's window positions it and reports success", () => {
+	// The helpers that finish a press are top-level functions reading the
+	// key's config, so this fails if the config is only visible to the body.
+	const window = movableWindow("notes.txt", [100, 50, 400, 300]);
+	const key = launch({
+		appPath: "bundle:com.apple.TextEdit",
+		positionMode: "custom",
+		x: 10,
+		y: 20,
+		width: 800,
+		height: 600,
+	});
+	const result = runPermissionScript(buildLaunchScript(key), {
+		trusted: true,
+		perApp: true,
+		windows: () => [window],
+	});
+	assert.equal(result.error, undefined);
+	assert.equal(result.ok, true);
+	assert.equal(result.launched, false, "the running app's window was reused");
+	assert.equal(result.positioned, true);
+	assert.deepEqual(window.frame(), [10, 20, 800, 600]);
+});
+
+test("a fixed-size window launched to the top-right corner ends up in that corner", () => {
+	const calculator = movableWindow("Calculator", [600, 300, 230, 410], true);
+	const key = launch({ appPath: "bundle:com.apple.TextEdit", positionMode: "zone", zone: "topRight" });
+	const result = runPermissionScript(buildLaunchScript(key), {
+		trusted: true,
+		perApp: true,
+		windows: () => [calculator],
+	});
+	assert.equal(result.ok, true);
+	assert.deepEqual(calculator.frame(), [1440 - 230, 25, 230, 410]);
+});
+
+test("a window that takes the zone's size fills it", () => {
+	const window = movableWindow("notes.txt", [600, 300, 230, 410]);
+	const key = launch({ appPath: "bundle:com.apple.TextEdit", positionMode: "zone", zone: "topRight" });
+	const result = runPermissionScript(buildLaunchScript(key), {
+		trusted: true,
+		perApp: true,
+		windows: () => [window],
+	});
+	assert.equal(result.ok, true);
+	assert.deepEqual(window.frame(), [720, 25, 720, 437]);
+});
+
+test("the key's config is visible to top-level helpers, not just the script body", () => {
+	const sandbox = { ObjC: { import: () => undefined }, result: null as unknown };
+	vm.runInNewContext(
+		`${PROLOG}
+function readConfig() { return CFG.appPath; }
+(function () {
+${jsConfig(launch({ appPath: "bundle:com.apple.Calculator" }))}
+    result = readConfig();
+})();`,
+		sandbox,
+	);
+	assert.equal(sandbox.result, "bundle:com.apple.Calculator");
+});
+
+test("an allowed app's window is read as before", () => {
+	const window = { name: () => "notes.txt", position: () => [100, 50], size: () => [800, 600] };
+	const result = runPermissionScript(buildCaptureScript(textEditKey), {
+		trusted: true,
+		perApp: true,
+		windows: () => [window],
+	});
+	assert.equal(result.ok, true);
+	assert.deepEqual([result.x, result.y, result.width, result.height], [100, 50, 800, 600]);
+});
+
 test("the target application is never scripted directly", () => {
 	for (const [name, script] of allScripts) {
 		// Application(...) is only ever System Events; anything else would raise
@@ -317,7 +636,8 @@ test("graceful close presses the window's own close button", () => {
 
 test("the config is embedded and reachable by the script", () => {
 	const script = buildLaunchScript(launch({ titleFilter: "Inbox", waitSeconds: 42 }));
-	assert.ok(script.includes("var CFG = {"), "the config is embedded as a literal");
+	assert.ok(script.includes("CFG = {"), "the config is embedded as a literal");
+	assert.ok(!script.includes("var CFG = {"), "the body assigns the global, not a local of its own");
 	assert.ok(script.includes('"titleFilter":"Inbox"'));
 	assert.ok(script.includes('"waitSeconds":42'));
 });

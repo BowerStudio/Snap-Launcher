@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -33,6 +34,13 @@ const NO_ADMIN_HELPER: AdminHelperStatus = {
 	installed: false,
 	message: "Not needed on macOS.",
 };
+
+/**
+ * The Privacy & Security page that holds window control. The anchor still
+ * says Accessibility, and on macOS 27.3 and later the same link opens System
+ * & App Protection Override, where that permission moved.
+ */
+export const PERMISSION_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 
 /** Headroom over an operation's own waiting, for osascript start-up and interop. */
 const OVERHEAD_MS = 20_000;
@@ -129,5 +137,13 @@ export const macosBackend: PlatformBackend = {
 
 	async removeAdminHelper(): Promise<AdminHelperStatus> {
 		return NO_ADMIN_HELPER;
+	},
+
+	openPermissionSettings(): Promise<void> {
+		return new Promise((resolve, reject) => {
+			execFile("/usr/bin/open", [PERMISSION_SETTINGS_URL], { timeout: 10_000 }, (error) =>
+				error ? reject(new Error(`Could not open System Settings: ${error.message}`)) : resolve(),
+			);
+		});
 	},
 };

@@ -10,6 +10,29 @@ export const ACCESSIBILITY_MESSAGE =
 	"Stream Deck needs Accessibility access to control windows. Grant it in System Settings → Privacy & Security → Accessibility, then press the key again.";
 
 /**
+ * The same remedy from macOS 27.3 on, where the permission moved out of
+ * Accessibility into System & App Protection Override and is granted app by
+ * app. Stream Deck is not listed there until the user adds it — macOS 27 no
+ * longer lets an app raise the request itself — so the message says to.
+ */
+export const OVERRIDE_MESSAGE =
+	"Stream Deck needs permission to control other apps. In System Settings → Privacy & Security → System & App Protection Override, click +, add Elgato Stream Deck, then add the apps it should arrange. Then press the key again.";
+
+/**
+ * From macOS 27.3 on, Stream Deck can hold the permission for some apps and
+ * not others. An app left out of its list refuses every window read, which is
+ * indistinguishable from having no windows unless it is reported as itself.
+ *
+ * An app set to Ask First refuses the same way: macOS shows its question
+ * while the read has already failed, so allowing it only helps the next press.
+ * Always is what makes a key work on the first press every time.
+ *
+ * {app} is replaced with the app's name.
+ */
+export const APP_NOT_ALLOWED_MESSAGE =
+	"Stream Deck isn't allowed to control {app}. If macOS just asked, allow it and press the key again. Otherwise, in System Settings → Privacy & Security → System & App Protection Override, click ⓘ next to Elgato Stream Deck and add {app}, set to Always.";
+
+/**
  * Embeds a value as a JavaScript literal. JSON.stringify already escapes
  * quotes, backslashes, and control characters; U+2028/U+2029 are legal inside
  * JSON strings but were historically illegal in JS source, so they are escaped
@@ -24,12 +47,16 @@ export function jsLiteral(value: unknown): string {
 
 /**
  * Embeds the config the way psConfig does for PowerShell, plus the resolved
- * Steam target when the key launches a game. STEAM is declared null in the
- * prolog, so helpers can branch on it whether or not a config was embedded.
+ * Steam target when the key launches a game.
+ *
+ * Both are assignments to globals the prolog declares, never declarations of
+ * their own: this runs inside the script body's function, and the helpers that
+ * read the config are top-level functions, which a var here would be local to
+ * the body and invisible to.
  */
 export function jsConfig(config: LaunchConfig | CloseConfig, steam?: SteamTarget | null): string {
 	const target = steam ? `STEAM = ${jsLiteral(steam)};\n` : "";
-	return `var CFG = ${jsLiteral(config)};\n${target}`;
+	return `CFG = ${jsLiteral(config)};\n${target}`;
 }
 
 /**
@@ -58,9 +85,34 @@ ObjC.import('CoreGraphics');
  */
 var STEAM = null;
 
+/**
+ * The key's settings, set by jsConfig at the top of the script body. Declared
+ * here so the top-level helpers that read it can see it; null in the scripts
+ * that embed no config.
+ */
+var CFG = null;
+
 /** Fails the whole script; the top-level catch turns this into the error JSON. */
 function fail(message) {
     throw new Error(message);
+}
+
+/**
+ * Whether this Mac grants window control app by app: from macOS 27.3 the
+ * permission lives in System & App Protection Override rather than
+ * Accessibility, and holding it for one app says nothing about the others.
+ */
+function perAppPermission() {
+    try {
+        return !!$.NSProcessInfo.processInfo.isOperatingSystemAtLeastVersion({ majorVersion: 27, minorVersion: 3, patchVersion: 0 });
+    } catch (e) {
+        return false;
+    }
+}
+
+/** Where to grant the permission, in the words of this Mac's System Settings. */
+function permissionMessage() {
+    return perAppPermission() ? ${jsLiteral(OVERRIDE_MESSAGE)} : ${jsLiteral(ACCESSIBILITY_MESSAGE)};
 }
 
 /**
@@ -69,9 +121,30 @@ function fail(message) {
  * and it would prompt on behalf of the Stream Deck host rather than the
  * plugin. Checked per run, so granting the permission takes effect on the
  * next key press without a restart.
+ *
+ * On macOS 27.3 and later this passes as soon as Stream Deck may control any
+ * app at all; whether it may control the one at hand is only known when its
+ * windows are read, which is what isAccessRefused is for.
  */
 function assertTrusted() {
-    if (!$.AXIsProcessTrusted()) fail(${jsLiteral(ACCESSIBILITY_MESSAGE)});
+    if (!$.AXIsProcessTrusted()) fail(permissionMessage());
+}
+
+/**
+ * Whether an error is macOS refusing window access (kAXErrorAPIDisabled,
+ * which System Events reports as "not allowed assistive access"), rather than
+ * an app that simply has no windows to give.
+ */
+function isAccessRefused(e) {
+    if (!e) return false;
+    if (Number(e.errorNumber) === -25211) return true;
+    return /assistive access/i.test(errorMessage(e));
+}
+
+/** The failure for an app macOS will not let Stream Deck control. */
+function appNotAllowedMessage(appName) {
+    if (!perAppPermission()) return permissionMessage();
+    return ${jsLiteral(APP_NOT_ALLOWED_MESSAGE)}.split('{app}').join(appName || 'this app');
 }
 
 function systemEvents() {

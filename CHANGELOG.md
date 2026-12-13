@@ -4,6 +4,36 @@ All notable changes to the **Snap Launcher** Stream Deck plugin are documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and the project aims
 to follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.2] — Released 2026-12-13
+
+### Fixed
+
+- **Launch & Position keys work on macOS again.** Since 1.6.0, every press on a Mac failed at the
+  last step with _Can't find variable: CFG_: the app opened or came forward, but its window was
+  never positioned and the key showed the alert. Keys that open a file, and capturing a file's
+  window, failed the same way. Windows was not affected.
+- **Fixed-size windows land in the right corner on macOS.** An app that can't be resized, such as
+  Calculator, was left at the top-left of its zone, so a top-right or bottom-right key put it in
+  the middle of the screen. It now keeps to the screen edges its zone touches, sitting flush in
+  the corner, and is centred along a half or a full-screen zone. A centred custom position
+  re-centres it at the size it kept.
+- **Works with macOS 27.3's new app permissions.** macOS 27.3 moved the permission Stream Deck
+  needs to move other apps' windows out of _Accessibility_ and into **System & App Protection
+  Override**, where it is granted app by app. A key whose app wasn't in Stream Deck's list showed
+  the alert after waiting out its full wait time, with a message saying the app had no window, and
+  a Close App key reported success without closing anything. The key now fails straight away and
+  names the app to add. When Stream Deck has no permission at all, the message now points to
+  System & App Protection Override on macOS 27.3 and later, and says to add Stream Deck with **+**,
+  since macOS no longer lets Stream Deck ask.
+- **The reason a press failed is always shown.** A Launch & Position key's _Status_ line was only
+  visible in custom-position mode, so a key in the default snap-zone mode showed the alert with no
+  explanation. It now shows in every mode.
+
+### Added
+
+- **macOS permission section in the key settings**, with a button that opens the right Privacy &
+  Security page.
+
 ## [1.6.1] — Released 2026-11-27
 
 ### Changed
