@@ -34,6 +34,35 @@ function zoneRect(waLeft, waTop, waWidth, waHeight, zone) {
 }
 
 /**
+ * Where a window that kept its own size goes inside the rectangle it was meant
+ * to fill — an app with a fixed or minimum size (Calculator, for one) refuses
+ * the zone's size, and left at the zone's top-left a top-right key would put
+ * it in the middle of the screen.
+ *
+ * The window keeps to the screen edges its zone touches: the right edge for a
+ * right-hand zone, the bottom for a bottom one. Along an axis where the zone
+ * spans the whole work area (the height of a left half, both axes of full
+ * screen) it is centred instead. It never starts above or left of the work
+ * area, so the title bar stays reachable.
+ */
+function anchorInZone(zone, waLeft, waTop, waWidth, waHeight, width, height) {
+    var atLeft = zone.x <= waLeft;
+    var atRight = zone.x + zone.width >= waLeft + waWidth;
+    var atTop = zone.y <= waTop;
+    var atBottom = zone.y + zone.height >= waTop + waHeight;
+
+    var x = zone.x;
+    if (atLeft && atRight) x = zone.x + Math.floor((zone.width - width) / 2);
+    else if (atRight) x = zone.x + zone.width - width;
+
+    var y = zone.y;
+    if (atTop && atBottom) y = zone.y + Math.floor((zone.height - height) / 2);
+    else if (atBottom) y = zone.y + zone.height - height;
+
+    return { x: Math.max(waLeft, x), y: Math.max(waTop, y), width: width, height: height };
+}
+
+/**
  * Centres a width x height window in the work area, keeping the size as given.
  * Mirrors the Windows backend's Get-CentredRect: a window bigger than the work
  * area is pinned to its top-left, so the title bar stays on screen.
@@ -217,12 +246,23 @@ function targetMonitor(cfg) {
     return mon;
 }
 
-/** Resolves the rectangle a launch should apply, or null for "leave it alone". */
+/**
+ * Resolves the rectangle a launch should apply, or null for "leave it alone".
+ *
+ * A zone or a centred window also carries what it was worked out from — the
+ * area to keep the window in and the display's work area — so a window that
+ * refuses the size can still be placed where the key means. A custom
+ * rectangle carries neither: its position is exactly what the user set.
+ */
 function targetRect(cfg) {
     var mon;
+    var rect;
     if (cfg.positionMode === 'custom' && cfg.centreOnDisplay) {
         mon = targetMonitor(cfg);
-        return centredRect(mon.workLeft, mon.workTop, mon.workWidth, mon.workHeight, cfg.width, cfg.height);
+        rect = centredRect(mon.workLeft, mon.workTop, mon.workWidth, mon.workHeight, cfg.width, cfg.height);
+        rect.within = { x: mon.workLeft, y: mon.workTop, width: mon.workWidth, height: mon.workHeight };
+        rect.monitor = mon;
+        return rect;
     }
     if (cfg.positionMode === 'custom') {
         return { x: cfg.x, y: cfg.y, width: cfg.width, height: cfg.height };
@@ -230,7 +270,25 @@ function targetRect(cfg) {
     if (cfg.positionMode !== 'zone') return null;
 
     mon = targetMonitor(cfg);
-    return zoneRect(mon.workLeft, mon.workTop, mon.workWidth, mon.workHeight, cfg.zone);
+    rect = zoneRect(mon.workLeft, mon.workTop, mon.workWidth, mon.workHeight, cfg.zone);
+    rect.within = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    rect.monitor = mon;
+    return rect;
+}
+
+/**
+ * Applies a target rectangle, then re-places a window that kept a size of its
+ * own so it still sits where the zone or centring means.
+ */
+function placeWindow(win, rect) {
+    var frame = applyRect(win, rect);
+    if (!frame || !rect.within) return;
+    if (frame.width === rect.width && frame.height === rect.height) return;
+
+    var mon = rect.monitor;
+    var fitted = anchorInZone(rect.within, mon.workLeft, mon.workTop, mon.workWidth, mon.workHeight, frame.width, frame.height);
+    if (fitted.x === frame.x && fitted.y === frame.y) return;
+    try { win.position = [fitted.x, fitted.y]; } catch (e) { /* refused */ }
 }
 
 /**
@@ -278,7 +336,7 @@ function finishLaunch(target, launched) {
     var rect = targetRect(CFG);
     var positioned = false;
     if (rect) {
-        applyRect(target.win, rect);
+        placeWindow(target.win, rect);
         positioned = true;
     } else {
         setAttrValue(target.win, 'AXMinimized', false);

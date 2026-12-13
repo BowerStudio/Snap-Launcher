@@ -142,6 +142,74 @@ for (const c of centreCases) {
 	});
 }
 
+/* ------------------------- windows that keep their size -------------------- */
+
+/** A 1440 x 875 work area below a 25-point menu bar, as on a MacBook. */
+const workArea = { left: 0, top: 25, width: 1440, height: 875 };
+
+/** Where a width x height window that refused the zone's size ends up. */
+function jxaAnchored(zone: string, width: number, height: number): [number, number] {
+	const sandbox = { Math, result: null as unknown };
+	const { left, top, width: w, height: h } = workArea;
+	vm.runInNewContext(
+		`${ZONE_HELPERS}
+var zone = zoneRect(${left}, ${top}, ${w}, ${h}, ${JSON.stringify(zone)});
+result = anchorInZone(zone, ${left}, ${top}, ${w}, ${h}, ${width}, ${height});`,
+		sandbox,
+	);
+	const r = sandbox.result as ZoneRect;
+	return [r.x, r.y];
+}
+
+// Calculator's fixed size.
+const calc: [number, number] = [230, 410];
+
+test("a fixed-size window snapped to a corner sits in that corner", () => {
+	assert.deepEqual(jxaAnchored("topLeft", ...calc), [0, 25]);
+	assert.deepEqual(jxaAnchored("topRight", ...calc), [1440 - 230, 25], "flush with the right edge");
+	assert.deepEqual(jxaAnchored("bottomLeft", ...calc), [0, 900 - 410], "flush with the bottom edge");
+	assert.deepEqual(jxaAnchored("bottomRight", ...calc), [1440 - 230, 900 - 410]);
+});
+
+test("a fixed-size window is centred along a half's full length", () => {
+	const midY = 25 + Math.floor((875 - 410) / 2);
+	assert.deepEqual(jxaAnchored("left", ...calc), [0, midY]);
+	assert.deepEqual(jxaAnchored("right", ...calc), [1440 - 230, midY]);
+	const midX = Math.floor((1440 - 230) / 2);
+	assert.deepEqual(jxaAnchored("top", ...calc), [midX, 25]);
+	assert.deepEqual(jxaAnchored("bottom", ...calc), [midX, 900 - 410]);
+});
+
+test("a fixed-size window snapped to full screen is centred", () => {
+	assert.deepEqual(jxaAnchored("full", ...calc), [Math.floor((1440 - 230) / 2), 25 + Math.floor((875 - 410) / 2)]);
+});
+
+test("a window too big for its zone still keeps to the zone's edge and stays on screen", () => {
+	// Wider than half the screen: it reaches in from the right edge instead
+	// of hanging off it.
+	assert.deepEqual(jxaAnchored("topRight", 900, 400), [1440 - 900, 25]);
+	// Bigger than the whole work area: pinned top-left, title bar reachable.
+	assert.deepEqual(jxaAnchored("bottomRight", 2000, 1200), [0, 25]);
+});
+
+test("a window that takes the zone's size lands exactly on the zone", () => {
+	for (const zone of ["left", "right", "top", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight", "full"]) {
+		const sandbox = { Math, result: null as unknown, expected: null as unknown };
+		vm.runInNewContext(
+			`${ZONE_HELPERS}
+var z = zoneRect(0, 25, 1440, 875, ${JSON.stringify(zone)});
+expected = z;
+result = anchorInZone(z, 0, 25, 1440, 875, z.width, z.height);`,
+			sandbox,
+		);
+		assert.deepEqual(
+			JSON.parse(JSON.stringify(sandbox.result)),
+			JSON.parse(JSON.stringify(sandbox.expected)),
+			zone,
+		);
+	}
+});
+
 test("a centred custom key centres on its display's work area instead of using x/y", () => {
 	const script = buildLaunchScript(
 		launch({ positionMode: "custom", centreOnDisplay: true, monitorId: "724043442", width: 1000, height: 700 }),
@@ -289,6 +357,19 @@ function runPermissionScript(script: string, world: PermissionWorld): Record<str
 				},
 			},
 			NSThread: { sleepForTimeInterval: () => undefined },
+			// One 1440 x 900 display with a 25-point menu bar.
+			NSScreen: {
+				screens: {
+					count: 1,
+					objectAtIndex: () => ({
+						frame: { origin: { x: 0, y: 0 }, size: { width: 1440, height: 900 } },
+						visibleFrame: { origin: { x: 0, y: 0 }, size: { width: 1440, height: 875 } },
+						deviceDescription: {
+							objectForKey: () => ({ isNil: () => false, stringValue: nsString("1") }),
+						},
+					}),
+				},
+			},
 		},
 		Application: (name: string) => {
 			assert.equal(name, "System Events");
@@ -374,8 +455,11 @@ test("any other error reading windows still means the app has none", () => {
 	assert.match(String(result.error), /does not appear to be running with a visible window/);
 });
 
-/** A System Events window whose position and size can be read and set. */
-function movableWindow(title: string, frame: [number, number, number, number]) {
+/**
+ * A System Events window whose position and size can be read and set, or, for
+ * an app like Calculator, whose size can't be changed at all.
+ */
+function movableWindow(title: string, frame: [number, number, number, number], fixedSize = false) {
 	let position = [frame[0], frame[1]];
 	let size = [frame[2], frame[3]];
 	return {
@@ -390,7 +474,7 @@ function movableWindow(title: string, frame: [number, number, number, number]) {
 			return () => size;
 		},
 		set size(value: number[]) {
-			size = value;
+			if (!fixedSize) size = value;
 		},
 		attributes: { byName: () => ({ value: false }) },
 		frame: () => [...position, ...size],
@@ -419,6 +503,30 @@ test("a launch that finds the app's window positions it and reports success", ()
 	assert.equal(result.launched, false, "the running app's window was reused");
 	assert.equal(result.positioned, true);
 	assert.deepEqual(window.frame(), [10, 20, 800, 600]);
+});
+
+test("a fixed-size window launched to the top-right corner ends up in that corner", () => {
+	const calculator = movableWindow("Calculator", [600, 300, 230, 410], true);
+	const key = launch({ appPath: "bundle:com.apple.TextEdit", positionMode: "zone", zone: "topRight" });
+	const result = runPermissionScript(buildLaunchScript(key), {
+		trusted: true,
+		perApp: true,
+		windows: () => [calculator],
+	});
+	assert.equal(result.ok, true);
+	assert.deepEqual(calculator.frame(), [1440 - 230, 25, 230, 410]);
+});
+
+test("a window that takes the zone's size fills it", () => {
+	const window = movableWindow("notes.txt", [600, 300, 230, 410]);
+	const key = launch({ appPath: "bundle:com.apple.TextEdit", positionMode: "zone", zone: "topRight" });
+	const result = runPermissionScript(buildLaunchScript(key), {
+		trusted: true,
+		perApp: true,
+		windows: () => [window],
+	});
+	assert.equal(result.ok, true);
+	assert.deepEqual(window.frame(), [720, 25, 720, 437]);
 });
 
 test("the key's config is visible to top-level helpers, not just the script body", () => {

@@ -204,7 +204,7 @@ Both platforms follow the same shape: each key press runs **one** short-lived sc
 
 - **Windows are driven through System Events, and apps are launched with `open`.** The plugin never scripts a target app directly. That is deliberate: sending an Apple Event to a specific app triggers a per-app _"Stream Deck wants to control Slack"_ prompt for every app you ever put on a key. Routing everything through System Events means macOS asks once, for Accessibility, and every app works.
 - **Coordinates**: `NSScreen` reports displays bottom-left-origin, while the Accessibility API positions windows top-left-origin — the latter being the same convention the Windows side already uses. Displays are converted once at enumeration, so zone maths and captured rectangles are identical on both platforms. Work areas come from `visibleFrame`, which already excludes the menu bar and Dock, so a full-screen zone never covers either — including when the Dock auto-hides or moves.
-- **No border compensation**: unlike Win32's `GetWindowRect`, the Accessibility frame _is_ the visible frame, so zone rectangles are applied as-is. Apps that enforce a minimum or fixed size simply keep the size they accept — the key still reports success rather than failing the press.
+- **No border compensation**: unlike Win32's `GetWindowRect`, the Accessibility frame _is_ the visible frame, so zone rectangles are applied as-is. Apps that enforce a minimum or fixed size keep the size they accept, and the window is then placed against the screen edges its zone touches (a top-right key puts Calculator in the top-right corner) and centred along any edge the zone spans. The key still reports success rather than failing the press.
 - **Closing**: graceful close presses the window's own close button (`AXCloseButton`), exactly like clicking the red button, so apps can still raise their save prompts. Force-quit goes through `NSRunningApplication`, not the app's quit Apple Event.
 
 ### On Windows
@@ -361,7 +361,7 @@ Before publishing:
 - **"Stream Deck needs Accessibility access"**: enable **Stream Deck** under System Settings → Privacy & Security → Accessibility, then press the key again — no restart needed. See [macOS setup](#macos-setup). Note the permission belongs to the Stream Deck application, not to Snap Launcher, so it survives plugin updates but is lost if you reinstall Stream Deck itself.
 - **No Virtual desktop section**: expected. macOS Spaces have no public API for the things this feature needs, so it's Windows-only.
 - **App can't be found after moving it**: keys remember apps by bundle identifier, so this should be rare — if it happens, re-pick the app in the key settings.
-- **Window doesn't fill the zone exactly**: some macOS apps enforce a minimum or fixed window size and refuse to be resized. The key still succeeds and leaves the window at the size the app accepted.
+- **Window doesn't fill the zone exactly**: some macOS apps enforce a minimum or fixed window size and refuse to be resized. The key still succeeds: the window keeps the size the app accepted and sits in the zone's corner, or centred along a half.
 
 ### Windows
 

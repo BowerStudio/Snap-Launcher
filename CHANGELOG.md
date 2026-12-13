@@ -12,6 +12,11 @@ to follow [Semantic Versioning](https://semver.org/).
   last step with _Can't find variable: CFG_: the app opened or came forward, but its window was
   never positioned and the key showed the alert. Keys that open a file, and capturing a file's
   window, failed the same way. Windows was not affected.
+- **Fixed-size windows land in the right corner on macOS.** An app that can't be resized, such as
+  Calculator, was left at the top-left of its zone, so a top-right or bottom-right key put it in
+  the middle of the screen. It now keeps to the screen edges its zone touches, sitting flush in
+  the corner, and is centred along a half or a full-screen zone. A centred custom position
+  re-centres it at the size it kept.
 - **Works with macOS 27.3's new app permissions.** macOS 27.3 moved the permission Stream Deck
   needs to move other apps' windows out of _Accessibility_ and into **System & App Protection
   Override**, where it is granted app by app. A key whose app wasn't in Stream Deck's list showed
